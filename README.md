@@ -72,21 +72,44 @@ chromium      --remote-debugging-port=9222 --user-data-dir=/tmp/vortex
 | `-session` | `vortex-<timestamp>.ndjson` | Arquivo de gravação da sessão |
 | `-window` | `5s` | Janela de detecção de redundância |
 | `-limit` | `3` | Nº de chamadas iguais que dispara o alerta |
+| `-env-file` | `.vortex.json` | Arquivo de ambientes/URLs de QA |
 
 ### Teclas
 
-`1-4` filtros (Todos/Console/Network/Alertas) · `↑↓` navegar · `tab` alterna foco
-tabela/detalhe · `enter` busca o corpo da resposta · `f` seguir ao vivo · `c`
-limpar · `q` sair.
+`1-4` filtros (Todos/Console/Network/Alertas) · `↑↓` navegar · `e` ambientes ·
+`tab` alterna foco tabela/detalhe · `enter` busca o corpo da resposta · `f`
+seguir ao vivo · `c` limpar · `q` sair.
+
+### Ambientes (dev/staging/prod)
+
+Pressione `e` na TUI para abrir o gerenciador de ambientes. Você registra as URLs
+que quer testar, agrupadas por ambiente (dev/staging/prod), e troca entre eles na
+hora. Selecionar uma URL (`enter`) manda o navegador anexado abrir ela.
+
+Dentro do painel: `←/→` troca de ambiente · `↑/↓` seleciona URL · `enter` navega ·
+`a` adiciona URL · `d` remove URL · `n` novo ambiente · `D` remove ambiente · `esc`
+fecha. Tudo é persistido em `.vortex.json` (versionável no git):
+
+```json
+{
+  "activeEnv": "dev",
+  "environments": [
+    { "name": "dev",     "urls": ["http://localhost:3000", "http://localhost:3000/login"] },
+    { "name": "staging", "urls": ["https://staging.app.com"] },
+    { "name": "prod",    "urls": ["https://app.com"] }
+  ]
+}
+```
 
 ## Arquitetura
 
 ```
 collector/  conexão CDP + tradução dos eventos (console, runtime, log, network)
 browser/    detecção e launch de qualquer navegador Chromium (Win/macOS/Linux)
+config/     ambientes/URLs de QA persistidos em .vortex.json
 event/      modelo unificado de evento
 recorder/   gravação NDJSON da sessão
-tui/        interface (Bubble Tea + Lipgloss)
+tui/        interface (Bubble Tea + Lipgloss) + painel de ambientes
 ```
 
 ## Limitações

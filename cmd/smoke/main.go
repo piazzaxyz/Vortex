@@ -72,8 +72,15 @@ func main() {
 		setTimeout(()=>{ throw new Error('vortex-test: excecao nao capturada'); }, 50);
 	`
 	_ = chromedp.Run(ctx, chromedp.Evaluate(js, nil))
+	time.Sleep(2 * time.Second)
 
-	time.Sleep(4 * time.Second)
+	// Valida a navegacao disparada pelo painel de ambientes.
+	fmt.Println("--- col.Navigate(https://example.net/) ---")
+	if err := col.Navigate("https://example.net/"); err != nil {
+		fmt.Println("navigate erro:", err)
+	}
+
+	time.Sleep(3 * time.Second)
 	fmt.Println("smoke ok")
 }
 

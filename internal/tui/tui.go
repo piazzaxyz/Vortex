@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"vortex/internal/config"
 	"vortex/internal/event"
 )
 
@@ -36,12 +37,18 @@ type (
 		ev   *event.Event
 		body string
 	}
+	navResultMsg struct {
+		url string
+		err error
+	}
 )
 
 // Model e o estado da aplicacao Bubble Tea.
 type Model struct {
-	sub   <-chan event.Event
-	fetch func(string) string
+	sub      <-chan event.Event
+	fetch    func(string) string
+	navigate func(string) error
+	cfg      *config.Config
 
 	all      []*event.Event
 	view     []*event.Event
@@ -51,6 +58,10 @@ type Model struct {
 	tab      Tab
 	focusDet bool
 	follow   bool
+
+	env     envPanel
+	showEnv bool
+	flash   string
 
 	width, height int
 	ready         bool
@@ -62,7 +73,7 @@ type Model struct {
 	nErr, nNet, nAlert int
 }
 
-func New(sub <-chan event.Event, fetch func(string) string, sessionFile, targetURL string) Model {
+func New(sub <-chan event.Event, fetch func(string) string, navigate func(string) error, cfg *config.Config, sessionFile, targetURL string) Model {
 	cols := []table.Column{
 		{Title: "Hora", Width: 8},
 		{Title: "Tipo", Width: 9},
@@ -92,8 +103,11 @@ func New(sub <-chan event.Event, fetch func(string) string, sessionFile, targetU
 	return Model{
 		sub:         sub,
 		fetch:       fetch,
+		navigate:    navigate,
+		cfg:         cfg,
 		table:       t,
 		detail:      viewport.New(40, 10),
+		env:         newEnvPanel(cfg),
 		tab:         TabAll,
 		follow:      true,
 		connected:   true,
@@ -141,6 +155,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case navigateMsg:
+		url := string(msg)
+		nav := m.navigate
+		return m, func() tea.Msg {
+			var err error
+			if nav != nil {
+				err = nav(url)
+			}
+			return navResultMsg{url: url, err: err}
+		}
+
+	case navResultMsg:
+		if msg.err != nil {
+			m.flash = "falha ao navegar: " + msg.err.Error()
+		} else {
+			m.flash = "navegou para " + msg.url
+		}
+		return m, nil
+
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	}
@@ -148,9 +181,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "ctrl+c", "q":
+	if msg.String() == "ctrl+c" {
 		return m, tea.Quit
+	}
+
+	// Painel de ambientes captura todo o teclado enquanto aberto.
+	if m.showEnv {
+		var cmd tea.Cmd
+		m.env, cmd = m.env.Update(msg)
+		if m.env.closed {
+			m.showEnv = false
+			m.env.closed = false
+		}
+		return m, cmd
+	}
+
+	switch msg.String() {
+	case "q":
+		return m, tea.Quit
+	case "e":
+		m.showEnv = true
+		m.env.setSize(m.width, m.envHeight())
+		return m, nil
 	case "1":
 		m.setTab(TabAll)
 		return m, nil
@@ -426,19 +478,29 @@ func (m *Model) layout() {
 
 	m.detail.Width = m.width - 2
 	m.detail.Height = detailH - 2
+	m.env.setSize(m.width, m.envHeight())
 	m.refreshDetail()
+}
+
+func (m Model) envHeight() int {
+	h := m.height - 4 // header (3) + footer (1)
+	if h < 6 {
+		h = 6
+	}
+	return h
 }
 
 func (m Model) View() string {
 	if !m.ready {
 		return "Iniciando Vortex…"
 	}
-	return lipgloss.JoinVertical(lipgloss.Left,
-		m.header(),
-		m.table.View(),
-		m.detailView(),
-		m.footer(),
-	)
+	var middle string
+	if m.showEnv {
+		middle = m.env.View()
+	} else {
+		middle = lipgloss.JoinVertical(lipgloss.Left, m.table.View(), m.detailView())
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, m.header(), middle, m.footer())
 }
 
 func (m Model) header() string {
@@ -458,15 +520,23 @@ func (m Model) header() string {
 	if !m.connected {
 		conn = lipgloss.NewStyle().Foreground(colError).Render("● desconectado")
 	}
-	stats := fmt.Sprintf("%s   erros %s  net %s  alertas %s   sessao: %s",
+	envName := m.cfg.ActiveEnv
+	if envName == "" {
+		envName = "—"
+	}
+	stats := fmt.Sprintf("%s   env %s   erros %s  net %s  alertas %s   sessao: %s",
 		conn,
+		lipgloss.NewStyle().Foreground(colAccent).Bold(true).Render(envName),
 		lipgloss.NewStyle().Foreground(colError).Render(strconv.Itoa(m.nErr)),
 		lipgloss.NewStyle().Foreground(colInfo).Render(strconv.Itoa(m.nNet)),
 		lipgloss.NewStyle().Foreground(colPerf).Render(strconv.Itoa(m.nAlert)),
 		m.sessionFile,
 	)
-	target := headerBar.Render("alvo: " + truncate(m.targetURL, m.width-2))
-	return lipgloss.JoinVertical(lipgloss.Left, tabline, headerBar.Render(stats), target)
+	third := headerBar.Render("alvo: " + truncate(m.targetURL, m.width-8))
+	if m.flash != "" {
+		third = lipgloss.NewStyle().Foreground(colOK).Render("» " + truncate(m.flash, m.width-3))
+	}
+	return lipgloss.JoinVertical(lipgloss.Left, tabline, headerBar.Render(stats), third)
 }
 
 func (m Model) detailView() string {
@@ -486,6 +556,7 @@ func (m Model) footer() string {
 	keys := []string{
 		keyStyle.Render("1-4") + " filtros",
 		keyStyle.Render("↑↓") + " navegar",
+		keyStyle.Render("e") + " ambientes",
 		keyStyle.Render("tab") + " foco(" + focus + ")",
 		keyStyle.Render("enter") + " corpo",
 		keyStyle.Render("f") + " seguir(" + follow + ")",

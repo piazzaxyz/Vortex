@@ -96,6 +96,11 @@ func (c *Collector) FetchBody(reqID string) string {
 	return c.fetchBody(network.RequestID(reqID))
 }
 
+// Navigate manda a aba anexada abrir uma URL (usado pelo painel de ambientes).
+func (c *Collector) Navigate(url string) error {
+	return chromedp.Run(c.ctx, chromedp.Navigate(url))
+}
+
 func (c *Collector) emit(e event.Event) {
 	if e.Time.IsZero() {
 		e.Time = time.Now()

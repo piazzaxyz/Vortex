@@ -15,6 +15,7 @@ import (
 
 	"vortex/internal/browser"
 	"vortex/internal/collector"
+	"vortex/internal/config"
 	"vortex/internal/recorder"
 	"vortex/internal/tui"
 )
@@ -30,6 +31,7 @@ func main() {
 	list := flag.Bool("list", false, "lista as abas disponiveis e sai")
 	window := flag.Duration("window", 5*time.Second, "janela de deteccao de redundancia")
 	limit := flag.Int("limit", 3, "numero de chamadas iguais que dispara alerta de redundancia")
+	envFile := flag.String("env-file", ".vortex.json", "arquivo de ambientes/URLs de QA")
 	flag.Parse()
 
 	if *browsers {
@@ -95,6 +97,11 @@ func main() {
 	}
 	defer rec.Close()
 
+	cfg, err := config.Load(*envFile)
+	if err != nil {
+		fatalf("nao foi possivel ler %s: %v", *envFile, err)
+	}
+
 	ctx, cancel, err := collector.Connect(context.Background(), browserWS, chosen.ID)
 	if err != nil {
 		fatalf("%v", err)
@@ -109,7 +116,7 @@ func main() {
 		fatalf("%v", err)
 	}
 
-	model := tui.New(col.Events(), col.FetchBody, sessionFile, chosen.URL)
+	model := tui.New(col.Events(), col.FetchBody, col.Navigate, cfg, sessionFile, chosen.URL)
 	prog := tea.NewProgram(model, tea.WithAltScreen())
 	if _, err := prog.Run(); err != nil {
 		fatalf("erro na TUI: %v", err)
