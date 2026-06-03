@@ -1,0 +1,17 @@
+# Binarios compilados
+/vortex
+/vortex.exe
+*.exe
+/cmd/smoke/smoke
+
+# Gravacoes de sessao
+vortex-*.ndjson
+
+# Config local do Claude Code / editor
+.claude/
+.idea/
+.vscode/
+
+# SO
+.DS_Store
+Thumbs.db
